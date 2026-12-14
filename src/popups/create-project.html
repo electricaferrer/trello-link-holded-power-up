@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crear proyecto</title>
+  <style>
+    /* Same tokens and density as create-contact.html, the form it sits next to. */
+    :root {
+      color-scheme: light dark;
+      --cp-text: #172b4d;
+      --cp-border: #091e4224;
+      --cp-border-strong: #091e4240;
+      --cp-input-bg: #ffffff;
+      --cp-hover: #091e420f;
+      --cp-press: #091e4224;
+      --cp-accent: #0079bf;
+      --cp-accent-hover: #026aa7;
+      --cp-on-accent: #ffffff;
+      --cp-muted: #626f86;
+      --cp-avatar: #0c66e4;
+      --cp-danger: #ae2e24;
+      --cp-danger-bg: #ffeceb;
+      --cp-disabled-bg: #091e4224;
+      --cp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+    [hidden] { display: none !important; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      margin: 0;
+      padding: 8px;
+      background: transparent;
+      color: var(--cp-text);
+    }
+    .form { display: flex; flex-direction: column; gap: 10px; }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--cp-muted);
+      margin-bottom: 2px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    input {
+      width: 100%;
+      min-height: 36px;
+      padding: 6px 8px;
+      border: 1px solid var(--cp-border-strong);
+      border-radius: 3px;
+      font-size: 14px;
+      box-sizing: border-box;
+      background: var(--cp-input-bg);
+      color: inherit;
+      outline: none;
+      transition: border-color 150ms var(--cp-ease-out);
+    }
+    input:focus { border-color: var(--cp-accent); }
+    input::placeholder { color: var(--cp-muted); }
+    input.invalid { border-color: var(--cp-danger); }
+    .field-hint { margin-top: 2px; font-size: 11px; color: var(--cp-danger); }
+
+    .contact-selected {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 0 0 8px;
+      border: 1px solid var(--cp-border-strong);
+      border-radius: 3px;
+      box-sizing: border-box;
+      background: var(--cp-input-bg);
+    }
+    .contact-avatar, .result-avatar {
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+      background: var(--cp-avatar);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      text-transform: uppercase;
+    }
+    .contact-selected-name {
+      flex: 1;
+      min-width: 0;
+      font-size: 14px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .link-btn {
+      min-width: 44px;
+      min-height: 42px;
+      padding: 0 12px;
+      border: none;
+      border-radius: 0 2px 2px 0;
+      background: transparent;
+      color: var(--cp-accent);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 100ms var(--cp-ease-out);
+    }
+    .link-btn:hover { background: var(--cp-hover); }
+    .link-btn:focus-visible { outline: 2px solid var(--cp-accent); outline-offset: -2px; }
+    .link-btn:disabled { color: var(--cp-muted); cursor: not-allowed; background: transparent; }
+
+    .contact-results { margin-top: 4px; max-height: 196px; overflow-y: auto; }
+    .result-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 44px;
+      padding: 4px 8px;
+      border: none;
+      border-radius: 3px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 100ms var(--cp-ease-out);
+    }
+    .result-item:hover { background: var(--cp-hover); }
+    .result-item:active { background: var(--cp-press); }
+    .result-item:focus-visible { outline: 2px solid var(--cp-accent); outline-offset: -2px; }
+    .result-info { min-width: 0; }
+    .result-name, .result-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .result-name { font-size: 14px; }
+    .result-sub { font-size: 12px; color: var(--cp-muted); }
+    .results-state {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 10px 8px;
+      font-size: 13px;
+      color: var(--cp-muted);
+      text-align: center;
+    }
+    .results-state.error { color: var(--cp-danger); }
+    .retry-btn {
+      min-height: 44px;
+      padding: 0 12px;
+      border: 1px solid var(--cp-border-strong);
+      border-radius: 3px;
+      background: transparent;
+      color: var(--cp-text);
+      font-size: 13px;
+      cursor: pointer;
+      transition: background-color 100ms var(--cp-ease-out);
+    }
+    .retry-btn:hover { background: var(--cp-hover); }
+
+    .submit-btn {
+      width: 100%;
+      min-height: 44px;
+      padding: 8px;
+      border: none;
+      border-radius: 3px;
+      background: var(--cp-accent);
+      color: var(--cp-on-accent);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 100ms var(--cp-ease-out), transform 100ms var(--cp-ease-out);
+    }
+    .submit-btn:hover { background: var(--cp-accent-hover); }
+    .submit-btn:active:not(:disabled) { transform: scale(0.97); }
+    .submit-btn:focus-visible { outline: 2px solid var(--cp-accent); outline-offset: 2px; }
+    .submit-btn:disabled {
+      background: var(--cp-disabled-bg);
+      color: var(--cp-muted);
+      cursor: not-allowed;
+    }
+    .error-msg {
+      padding: 6px 8px;
+      background: var(--cp-danger-bg);
+      color: var(--cp-danger);
+      border-radius: 3px;
+      font-size: 13px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --cp-text: #b6c2cf;
+        --cp-border: #a6c5e229;
+        --cp-border-strong: #a6c5e240;
+        --cp-input-bg: #22272b;
+        --cp-hover: #a6c5e229;
+        --cp-press: #a6c5e238;
+        --cp-accent: #579dff;
+        --cp-accent-hover: #85b8ff;
+        --cp-on-accent: #1d2125;
+        --cp-muted: #8c9bab;
+        --cp-avatar: #579dff;
+        --cp-danger: #f87168;
+        --cp-danger-bg: #42221f;
+        --cp-disabled-bg: #a6c5e229;
+      }
+      .contact-avatar, .result-avatar { color: #1d2125; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      input, .link-btn, .result-item, .retry-btn, .submit-btn { transition: none; }
+      .submit-btn:active:not(:disabled) { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="form" id="form">
+    <div class="field">
+      <label for="name">Nombre</label>
+      <input type="text" id="name" placeholder="Nombre del proyecto" autocomplete="off" autofocus />
+      <div class="field-hint" id="name-hint" hidden>Máximo 200 caracteres.</div>
+    </div>
+    <div class="field">
+      <label for="contact-search" id="contact-label">Cliente</label>
+      <div class="contact-selected" id="contact-selected" hidden>
+        <span class="contact-avatar" id="contact-avatar" aria-hidden="true"></span>
+        <span class="contact-selected-name" id="contact-selected-name"></span>
+        <button type="button" class="link-btn" id="contact-change" aria-label="Cambiar cliente">Cambiar</button>
+      </div>
+      <div class="contact-picker" id="contact-picker" hidden>
+        <input type="text" id="contact-search" placeholder="Buscar cliente por nombre, email o NIF" autocomplete="off" />
+        <div class="contact-results" id="contact-results" aria-live="polite"></div>
+      </div>
+    </div>
+    <button type="button" class="submit-btn" id="submit-btn" disabled>Crear</button>
+    <button type="button" class="submit-btn" id="link-retry-btn" hidden>Reintentar</button>
+    <div class="error-msg" id="error-msg" role="alert" hidden></div>
+  </div>
+  <script type="module" src="./create-project.ts"></script>
+</body>
+</html>

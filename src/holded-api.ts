@@ -1,4 +1,4 @@
-import type { HoldedContact, HoldedProject, CreateContactPayload, CreateContactResponse } from './types';
+import type { HoldedContact, HoldedProject, CreateContactPayload, CreateContactResponse, CreateProjectPayload } from './types';
 import { HOLDED_PROXY_URL } from './config';
 import { proxyFetch, type JwtSource } from './proxy-auth';
 
@@ -117,6 +117,33 @@ export async function createContact(
     throw new Error(msg);
   }
   return response.json();
+}
+
+/** Creates a Holded project (name + customer); the proxy answers with the project summary. */
+export async function createProject(
+  auth: JwtSource,
+  payload: CreateProjectPayload,
+  idempotencyKey: string,
+): Promise<HoldedProject> {
+  const response = await proxyFetch(auth, `${PROXY_BASE}/v2/projects?idempotencyKey=${encodeURIComponent(idempotencyKey)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: payload.name, contactId: payload.contactId }),
+  });
+  const body = await response.text();
+  if (!response.ok) {
+    let msg = `Error ${response.status}`;
+    try {
+      const error = JSON.parse(body).error;
+      if (typeof error === 'string' && error) msg = error;
+    } catch {}
+    throw new Error(msg);
+  }
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new Error(`Respuesta inesperada del servidor (${response.status})`);
+  }
 }
 
 export interface NewShippingAddress {

@@ -1046,6 +1046,39 @@ async function handleV2CreateContact(request: Request, url: URL, env: Env): Prom
   }
 }
 
+function nonBlankText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** Creates a Holded project (name + client) through the internal API's createProject. */
+async function handleV2CreateProject(request: Request, url: URL, env: Env): Promise<Response> {
+  const apiKey = env.EF_INTERNAL_API_KEY;
+  if (!apiKey) return jsonResponse({ error: 'Internal API key not configured in worker' }, 500);
+
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return jsonResponse({ error: 'Cuerpo JSON no válido.' }, 400);
+  const body = parsed.body && typeof parsed.body === 'object' && !Array.isArray(parsed.body)
+    ? parsed.body as Record<string, unknown>
+    : {};
+  const name = nonBlankText(body.name);
+  const contactId = nonBlankText(body.contactId);
+  if (!name) return jsonResponse({ error: 'Falta el nombre del proyecto.' }, 400);
+  if (!contactId) return jsonResponse({ error: 'Falta el cliente del proyecto.' }, 400);
+
+  try {
+    // Only these two fields: the internal API refuses any other (additionalProperties: false).
+    const project = await internalApiPost<Record<string, any>>(
+      '/projects',
+      apiKey,
+      { name, contactId },
+      readIdempotencyKey(url),
+    );
+    return jsonResponse(mapInternalProject(project), 201);
+  } catch (err) {
+    return internalWriteError(err);
+  }
+}
+
 async function handleV2AddShippingAddress(request: Request, url: URL, env: Env): Promise<Response> {
   const apiKey = env.EF_INTERNAL_API_KEY;
   if (!apiKey) return jsonResponse({ error: 'Internal API key not configured in worker' }, 500);
@@ -1281,6 +1314,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (request.method === 'POST' && url.pathname === '/v2/contacts') {
     return handleV2CreateContact(request, url, env);
+  }
+  if (request.method === 'POST' && url.pathname === '/v2/projects') {
+    return handleV2CreateProject(request, url, env);
   }
   if (request.method === 'POST' && /^\/v2\/contacts\/[^/]+\/shipping-addresses$/.test(url.pathname)) {
     return handleV2AddShippingAddress(request, url, env);

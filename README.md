@@ -39,6 +39,12 @@ Desde el popup de búsqueda de clientes se puede crear un nuevo contacto directa
 - El contacto creado se vincula automáticamente a la tarjeta
 - Se añade una nota con el nombre del creador y el tablero de origen
 
+### Crear proyecto
+
+Desde el popup de búsqueda de proyectos, «+ Crear proyecto nuevo» abre en la tarjeta el formulario
+«Crear proyecto»: nombre (el texto buscado) y cliente (el de la tarjeta, se puede cambiar). El proyecto
+creado se vincula a la tarjeta como si se hubiera elegido de la lista.
+
 ### Direcciones
 
 Al vincular un cliente, se puede seleccionar o crear una dirección de envío. La dirección seleccionada se muestra en el card-back junto al tag del cliente (primeros 8 caracteres + tooltip con la dirección completa).
@@ -116,6 +122,8 @@ trello-link-holded-power-up/
 │       ├── search-contact.ts
 │       ├── create-contact.html   # Popup creación de contacto
 │       ├── create-contact.ts
+│       ├── create-project.html   # Formulario de alta de proyecto (en línea en la tarjeta)
+│       ├── create-project.ts
 │       ├── select-address.html   # Popup selección de dirección
 │       ├── select-address.ts
 │       ├── search-project.html   # Popup búsqueda de proyectos

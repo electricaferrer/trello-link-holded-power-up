@@ -125,6 +125,12 @@ export interface HoldedProject {
   key?: string | null;
 }
 
+/** Body of POST /v2/projects: the internal API's createProject takes only these. */
+export interface CreateProjectPayload {
+  name: string;
+  contactId: string;
+}
+
 // ── Holded Sales Orders ──
 
 export interface HoldedSalesOrderLine {
