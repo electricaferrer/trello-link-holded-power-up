@@ -111,7 +111,11 @@ the customer starts as the card's and is searched with `searchContacts`. The for
 `POST /v2/projects` with a `createSubmissionKeyer` key and `postMessage`s `holded:project-created` (project
 plus button position). The card-back saves it as `holdedPendingProject` (card-private,
 `src/pending-project.ts`), removes the flag, closes the form and opens `search-project.html?created=1`
-anchored there; that popup links it with `selectProject` (it can write the description) and closes.
+anchored there. That popup links it like a list pick (it can write the description) and closes. With no
+REST token it shows «Autorizar y vincular», whose click calls `authorize` (Trello blocks it outside a
+click). It removes `holdedPendingProject` only after card data and description are saved; a failure
+offers «Reintentar» without creating again. While the pending project exists and the card has no
+project, the card-back shows «Proyecto creado» with «Vincular a la tarjeta» to reopen that popup.
 
 ## Managed description suffix
 

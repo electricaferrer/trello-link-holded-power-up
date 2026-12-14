@@ -266,6 +266,7 @@
     .create-contact-body { display: grid; gap: 8px; padding: 10px; font-size: 13px; line-height: 18px; }
     .create-contact-address {
       justify-self: start;
+      min-height: 44px;
       padding: 6px 12px;
       border: 0;
       border-radius: 4px;
@@ -3120,6 +3121,7 @@
     var createContactHost = document.getElementById('create-contact-host');
     var CREATE_CONTACT_FLAG = 'holdedCreateContactOpen';
     var CREATE_PROJECT_FLAG = 'holdedCreateProjectOpen';
+    var PENDING_PROJECT_KEY = 'holdedPendingProject';
     var inlineFormKind = null; // 'contact' or 'project' while its shell is shown
     var droppedInlineFlag = null; // a flag being removed: renders ignore it meanwhile
     var createdContactName = null;
@@ -3140,6 +3142,13 @@
       clearInlineForm();
       t.sizeTo(contentDiv).catch(function() {});
       return t.remove('card', 'private', CREATE_PROJECT_FLAG).catch(function() {});
+    }
+
+    // Abandons the link of a created project (it stays in Holded, findable by search).
+    function dismissCreatedProject() {
+      clearInlineForm();
+      t.sizeTo(contentDiv).catch(function() {});
+      return t.remove('card', 'private', PENDING_PROJECT_KEY).catch(function() {});
     }
 
     function dropInlineFlag(flag) {
@@ -3171,7 +3180,7 @@
 
     // One inline form at a time: when both flags are set, the one just requested
     // (not the one on screen) wins and the other flag is cleared.
-    function renderInlineForms(contactOpen, projectRequest, data) {
+    function renderInlineForms(contactOpen, projectRequest, data, pendingProject) {
       var projectOpen = Boolean(projectRequest);
       if (contactOpen && projectOpen) {
         if (inlineFormKind === 'project') {
@@ -3188,7 +3197,27 @@
         return;
       }
       if (inlineFormKind === 'project') clearInlineForm();
+      if (!contactOpen && !data.projectId && pendingProject && pendingProject.id && pendingProject.name) {
+        renderCreatedProject(pendingProject);
+        return;
+      }
+      if (inlineFormKind === 'created-project') clearInlineForm();
       renderCreateContact(contactOpen, data);
+    }
+
+    // A created project waits in holdedPendingProject until the search-project popup
+    // links it. If that popup was closed first (or failed), this is how to reopen it.
+    function renderCreatedProject(project) {
+      if (inlineFormKind === 'created-project' && createContactHost.firstChild) return;
+      clearInlineForm();
+      inlineFormKind = 'created-project';
+      renderCreateContactShell('Proyecto creado',
+        '<div class="create-contact-body">' +
+          '<span><strong>' + escapeHtml(project.name) + '</strong> ya está en Holded. Vincúlalo para añadirlo a la tarjeta y a su descripción.</span>' +
+          '<button type="button" class="create-contact-address">Vincular a la tarjeta</button>' +
+        '</div>',
+        dismissCreatedProject);
+      createContactHost.querySelector('.create-contact-address').addEventListener('click', openLinkProjectPopup);
     }
 
     function renderCreateContact(open, data) {
@@ -3278,7 +3307,7 @@
 
     // Mirrors savePendingProject (src/pending-project.ts) for the search-project popup.
     function savePendingProject(project) {
-      return t.set('card', 'private', 'holdedPendingProject', {
+      return t.set('card', 'private', PENDING_PROJECT_KEY, {
         id: String(project.id),
         name: String(project.name),
         contactName: project.contactName ? String(project.contactName) : null,
@@ -3321,6 +3350,8 @@
         savePendingProject(project).then(function() {
           openLinkProjectPopup(projectPoint);
           closeCreateProject();
+          renderCreatedProject(project);
+          t.sizeTo(contentDiv).catch(function() {});
         }).catch(function(err) {
           console.error('Holded: error saving the created project', err);
         });
@@ -3332,13 +3363,15 @@
         t.get('card', 'shared', 'holdedData'),
         t.get('card', 'private', CREATE_CONTACT_FLAG),
         t.get('card', 'private', CREATE_PROJECT_FLAG),
+        t.get('card', 'private', PENDING_PROJECT_KEY),
       ])
         .then(function(values) {
           var data = values[0] || {};
           renderInlineForms(
             Boolean(values[1]) && droppedInlineFlag !== CREATE_CONTACT_FLAG,
             droppedInlineFlag !== CREATE_PROJECT_FLAG ? values[2] : null,
-            data
+            data,
+            values[3]
           );
           var tags = [];
 

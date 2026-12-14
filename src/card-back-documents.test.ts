@@ -2196,6 +2196,68 @@ describe('card-back document view (internal API v2)', () => {
     expect(dom.window.document.querySelector('.create-project-frame')).toBeNull();
   });
 
+  it('keeps «Vincular a la tarjeta» in the section while the created project is still pending (C2, AC-8)', async () => {
+    const pending = { id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente largo', key: 'OBR9' };
+    const { dom, pluginData, popupCalls, rerender } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { projectId: null, pluginData: { holdedPendingProject: pending } },
+    );
+    await waitForRender();
+
+    const section = dom.window.document.querySelector('section[aria-label="Proyecto creado"]');
+    expect(section?.textContent).toContain('Obra Nueva');
+    const link = section.querySelector('.create-contact-address');
+    expect(link.textContent).toBe('Vincular a la tarjeta');
+    link.click();
+    expect(popupCalls).toHaveLength(1);
+    expect(popupCalls[0]).toEqual(expect.objectContaining({ url: './src/popups/search-project.html?created=1' }));
+    expect(popupCalls[0].mouseEvent).toBeTruthy();
+
+    // Re-renders keep it until the popup links the project and drops the pending one.
+    rerender();
+    await waitForRender();
+    expect(dom.window.document.querySelector('section[aria-label="Proyecto creado"]')).toBe(section);
+    delete pluginData.holdedPendingProject;
+    rerender();
+    await waitForRender();
+    expect(dom.window.document.querySelector('section[aria-label="Proyecto creado"]')).toBeNull();
+  });
+
+  it('shows «Vincular a la tarjeta» right after the embedded form creates the project, and its X drops the pending one (C2, AC-8)', async () => {
+    const { dom, pluginData } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { projectId: null, pluginData: { holdedCreateProjectOpen: { name: 'Obra Nueva' } } },
+    );
+    await waitForRender();
+
+    const frame = dom.window.document.querySelector('.create-project-frame');
+    dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+      data: { type: 'holded:project-created', project: { id: 'project-9', name: 'Obra Nueva', contactName: null, key: null } },
+      origin: dom.window.location.origin,
+      source: frame.contentWindow,
+    }));
+    await waitForRender();
+
+    const section = dom.window.document.querySelector('section[aria-label="Proyecto creado"]');
+    expect(section?.querySelector('.create-contact-address')?.textContent).toBe('Vincular a la tarjeta');
+    expect(dom.window.document.querySelector('.create-project-frame')).toBeNull();
+
+    section.querySelector('.create-contact-cancel').click();
+    await waitForRender();
+    expect(pluginData.holdedPendingProject).toBeUndefined();
+    expect(dom.window.document.querySelector('section[aria-label="Proyecto creado"]')).toBeNull();
+  });
+
+  it('does not offer the pending project once the card has a project (C2, AC-8)', async () => {
+    const { dom } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { pluginData: { holdedPendingProject: { id: 'project-9', name: 'Obra Nueva' } } },
+    );
+    await waitForRender();
+
+    expect(dom.window.document.querySelector('section[aria-label="Proyecto creado"]')).toBeNull();
+  });
+
   it('ignores project-created messages that do not come from the embedded form (AC-8)', async () => {
     const { dom, pluginData, popupCalls } = loadCardBack(
       { salesOrders: [], waybills: [], estimates: [] },
