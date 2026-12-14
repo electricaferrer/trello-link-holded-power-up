@@ -103,6 +103,16 @@ opens the usual `select-address` popup (which writes the description) anchored o
 `t.popup` only reads `clientX`/`clientY` from `mouseEvent`. An "Elegir dirección" button stays as a
 fallback if the popup is dismissed.
 
+**Creating a project** ("+ Crear proyecto nuevo" in the project search popup) sets the card-private
+`holdedCreateProjectOpen` flag to `{ name: <searched text> }` and closes the popup. The card-back shows
+`create-project.html?embedded=1&name=…&contactId=…&contactName=…` in the same inline host (one form at
+a time: the newly requested one replaces the other and clears its flag). Name and customer are required;
+the customer starts as the card's and is searched with `searchContacts`. The form creates through
+`POST /v2/projects` with a `createSubmissionKeyer` key and `postMessage`s `holded:project-created` (project
+plus button position). The card-back saves it as `holdedPendingProject` (card-private,
+`src/pending-project.ts`), removes the flag, closes the form and opens `search-project.html?created=1`
+anchored there; that popup links it with `selectProject` (it can write the description) and closes.
+
 ## Managed description suffix
 
 When linking a contact/project, `syncDescriptionSection` maintains a generated **Cliente y proyecto**
@@ -153,8 +163,8 @@ route is internal-only — no Holded pass-through, no KV cache. Unknown routes �
   no clock tolerance, `idPlugin === TRELLO_POWERUP_ID`). Otherwise 401 `UNAUTHORIZED`, before any upstream call.
 - The frontend calls the proxy only through `proxyFetch` (`src/proxy-auth.ts`): JWT reused until 60 s before
   its `exp`, one retry with a new JWT after a 401. `card-back.html` mirrors it inline. The embedded
-  create-contact frame has no `t`: the card-back posts it `{type: 'ef-proxy-jwt', jwt}` (same origin only)
-  on load, on renewal, and always in answer to `ef-proxy-jwt-request` (even with the same JWT), or
+  create-contact and create-project frames have no `t`: the card-back posts the open one
+  `{type: 'ef-proxy-jwt', jwt}` (same origin only) on load, on renewal, and always in answer to `ef-proxy-jwt-request` (even with the same JWT), or
   `{type: 'ef-proxy-jwt-error'}` if `t.jwt()` fails. The frame rejects its waiting requests on that error
   or after 10 s, so the submit can be retried.
 - The attachment list signs each binary URL with `exp` (15 min) and `sig` (HMAC-SHA256 with
@@ -173,6 +183,7 @@ route is internal-only — no Holded pass-through, no KV cache. Unknown routes �
 | `GET /v2/documents/:type/:id/attachments/:attachmentId` | Absolute authenticated `downloadUrl` from the metadata response | Validated binary/image proxy; opaque IDs are preserved exactly; needs the signed `exp`/`sig` from the list, no JWT |
 | `GET /v2/contacts/:id` | `GET /contacts/:id` | Contact detail (camelCase `customFields`) for the "Importante" box + address picker |
 | `POST /v2/contacts?idempotencyKey=` | `POST /contacts` | Create contact (camelCase payload incl. `defaults`) |
+| `POST /v2/projects?idempotencyKey=` | `POST /projects` | Create project: sends only `{ name, contactId }` (400 without them) → `{ id, name, contactName, key }` |
 | `POST /v2/contacts/:id/shipping-addresses?idempotencyKey=` | `POST /contacts/:id/shipping-addresses` | Append a shipping address |
 | `POST /v2/reports` | Apps Script report endpoint | Generate an economic report; the Worker injects `REPORT_WEBHOOK_TOKEN` |
 
@@ -221,8 +232,8 @@ on each row. States: skeleton load,
 - **Unlink/description tag not removed** → must run in the unlink **popup** and pass `mouseEvent` to
   `t.popup`; the card-back iframe can't get a REST write token.
 - **401 `UNAUTHORIZED`** from the worker → the call skipped `proxyFetch` or the JWT is invalid. Tests that
-  mock `TrelloPowerUp.iframe()` must give it a `jwt()`; the embedded create-contact form needs an
-  `ef-proxy-jwt` message from its parent.
+  mock `TrelloPowerUp.iframe()` must give it a `jwt()`; the embedded create-contact/create-project forms need an
+  `ef-proxy-jwt` message from their parent.
 - **`DATA_NOT_READY` (503)** from the worker → internal API still syncing; the UI shows "Sincronizando…"
   with a retry. Not an error to fix.
 - **Edge cache lag after deploy** → cache-bust (`?cb=…`) or use the deployment-specific `*.pages.dev` URL.
