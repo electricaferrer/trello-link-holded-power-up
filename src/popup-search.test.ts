@@ -193,6 +193,129 @@ describe('popup search behavior', () => {
     dom.window.close();
   });
 
+  function openCreatedProjectPopup(options: { authorized?: boolean; authorizeError?: Error } = {}) {
+    const { dom, trello } = installPopupDom(`
+      <input id="search" />
+      <div id="results"></div>
+    `);
+    dom.reconfigure({ url: 'https://power-up.test/src/popups/search-project.html?created=1' });
+    const stored: Record<string, unknown> = {
+      holdedData: { contactId: 'customer-1', contactName: 'Cliente Uno' },
+      holdedPendingProject: { id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente Uno', key: 'OBR9' },
+    };
+    trello.get.mockImplementation(async (_scope, _visibility, key) => stored[key]);
+    trello.set.mockImplementation(async (_scope, _visibility, key, value) => { stored[key] = value; });
+    trello.remove.mockImplementation(async (_scope, _visibility, key) => { delete stored[key]; });
+    trello.card.mockResolvedValue({ id: 'card-1', desc: '' });
+    let authorized = options.authorized ?? true;
+    const restApi = {
+      isAuthorized: vi.fn(async () => authorized),
+      authorize: vi.fn(() => {
+        if (options.authorizeError) return Promise.reject(options.authorizeError);
+        authorized = true;
+        return Promise.resolve('trello-token');
+      }),
+      getToken: vi.fn(async () => (authorized ? 'trello-token' : null)),
+    };
+    trello.getRestApi = () => restApi;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const button = () => dom.window.document.getElementById('link-project-btn') as HTMLButtonElement | null;
+    return { dom, trello, stored, restApi, button };
+  }
+
+  it('asks for Trello authorization from a click before linking when the member has no REST token (C1, AC-8)', async () => {
+    const { dom, trello, stored, restApi, button } = openCreatedProjectPopup({ authorized: false });
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchImpl);
+
+    await import('./popups/search-project');
+
+    await vi.waitFor(() => expect(button()?.textContent).toBe('Autorizar y vincular'));
+    expect(dom.window.document.getElementById('results')!.textContent).toContain('Obra Nueva');
+    // Nothing is linked or authorized without the member's click.
+    expect(restApi.authorize).not.toHaveBeenCalled();
+    expect(trello.set).not.toHaveBeenCalled();
+    expect(trello.closePopup).not.toHaveBeenCalled();
+
+    button()!.click();
+    // authorize() starts inside the click handler, so Trello's popup blocker lets it through.
+    expect(restApi.authorize).toHaveBeenCalledWith({ expiration: 'never', scope: 'read,write' });
+
+    await vi.waitFor(() => expect(trello.closePopup).toHaveBeenCalled());
+    expect(stored.holdedData).toMatchObject({ projectId: 'project-9', projectName: 'Obra Nueva' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body).desc).toContain('{{ project: Obra Nueva }}');
+    expect(stored.holdedPendingProject).toBeUndefined();
+    dom.window.close();
+  });
+
+  it('keeps the pending project and the authorization button when the member refuses authorization (C1, AC-8)', async () => {
+    const { dom, trello, stored, button } = openCreatedProjectPopup({
+      authorized: false,
+      authorizeError: new Error('Popup closed'),
+    });
+    vi.stubGlobal('fetch', vi.fn());
+
+    await import('./popups/search-project');
+    await vi.waitFor(() => expect(button()).not.toBeNull());
+    button()!.click();
+
+    await vi.waitFor(() => expect(dom.window.document.querySelector('.error')?.textContent).toContain('autorizar'));
+    expect(button()?.textContent).toBe('Autorizar y vincular');
+    expect(button()?.disabled).toBe(false);
+    expect(trello.set).not.toHaveBeenCalled();
+    expect(trello.closePopup).not.toHaveBeenCalled();
+    expect(stored.holdedPendingProject).toEqual({ id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente Uno', key: 'OBR9' });
+    dom.window.close();
+  });
+
+  it('keeps the pending project and offers «Reintentar» when Trello rejects the card data, without creating again (C2, AC-8)', async () => {
+    const { dom, trello, stored, button } = openCreatedProjectPopup();
+    const save = trello.set.getMockImplementation()!;
+    trello.set.mockRejectedValueOnce(new Error('Trello no responde')).mockImplementation(save);
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchImpl);
+
+    await import('./popups/search-project');
+
+    await vi.waitFor(() => expect(button()?.textContent).toBe('Reintentar'));
+    expect(dom.window.document.querySelector('.error')?.textContent).toContain('Trello no responde');
+    expect(trello.closePopup).not.toHaveBeenCalled();
+    expect(stored.holdedPendingProject).toEqual({ id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente Uno', key: 'OBR9' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    button()!.click();
+    await vi.waitFor(() => expect(trello.closePopup).toHaveBeenCalled());
+    expect(stored.holdedData).toMatchObject({ projectId: 'project-9', projectName: 'Obra Nueva' });
+    expect(stored.holdedPendingProject).toBeUndefined();
+    // Only the Trello description write: the project is never created again.
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][0]).toContain('https://api.trello.com/1/cards/card-1');
+    dom.window.close();
+  });
+
+  it('keeps the pending project and offers «Reintentar» when the description write fails (C2, AC-8)', async () => {
+    const { dom, trello, stored, button } = openCreatedProjectPopup();
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 500 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchImpl);
+
+    await import('./popups/search-project');
+
+    await vi.waitFor(() => expect(button()?.textContent).toBe('Reintentar'));
+    expect(trello.closePopup).not.toHaveBeenCalled();
+    expect(stored.holdedPendingProject).toBeDefined();
+
+    button()!.click();
+    await vi.waitFor(() => expect(trello.closePopup).toHaveBeenCalled());
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body).desc).toContain('{{ project: Obra Nueva }}');
+    expect(stored.holdedPendingProject).toBeUndefined();
+    expect(fetchImpl.mock.calls.every(([url]) => String(url).startsWith('https://api.trello.com/'))).toBe(true);
+    dom.window.close();
+  });
+
   it('falls back to the project search when no created project is pending (AC-8)', async () => {
     const { dom, trello } = installPopupDom(`
       <input id="search" />

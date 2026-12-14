@@ -96,6 +96,28 @@
       transition: background 0.1s;
     }
     .create-btn:hover { background: #091e420f; }
+    .link-action-btn {
+      display: block;
+      width: 100%;
+      min-height: 44px;
+      margin-top: 8px;
+      border: none;
+      border-radius: 3px;
+      background: #0c66e4;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 100ms cubic-bezier(0.23, 1, 0.32, 1), transform 100ms cubic-bezier(0.23, 1, 0.32, 1);
+    }
+    .link-action-btn:hover { background: #0055cc; }
+    .link-action-btn:active:not(:disabled) { transform: scale(0.97); }
+    .link-action-btn:focus-visible { outline: 2px solid #388bff; outline-offset: 2px; }
+    .link-action-btn:disabled { opacity: 0.6; cursor: progress; }
+    @media (prefers-reduced-motion: reduce) {
+      .link-action-btn { transition: none; }
+      .link-action-btn:active:not(:disabled) { transform: none; }
+    }
 
     @media (prefers-color-scheme: dark) {
       body { color: #b6c2cf; }
@@ -115,6 +137,9 @@
       .error { color: #f87168; }
       .create-btn { color: #579dff; border-color: #a6c5e229; }
       .create-btn:hover { background: #a6c5e229; }
+      .link-action-btn { background: #579dff; color: #1d2125; }
+      .link-action-btn:hover { background: #85b8ff; }
+      .link-action-btn:focus-visible { outline-color: #85b8ff; }
     }
   </style>
   <script src="https://p.trellocdn.com/power-up.min.js"></script>
