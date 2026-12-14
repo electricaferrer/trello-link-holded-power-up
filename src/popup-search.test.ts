@@ -97,6 +97,63 @@ describe('popup search behavior', () => {
     dom.window.close();
   });
 
+  async function searchProjectsFor(query: string, results: unknown[]) {
+    const { dom, trello } = installPopupDom(`
+      <input id="search" />
+      <div id="results"></div>
+    `);
+    trello.set.mockResolvedValue(undefined);
+    const open = vi.fn();
+    dom.window.open = open;
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({ total: results.length, results })));
+    vi.stubGlobal('fetch', fetchImpl);
+
+    await import('./popups/search-project');
+
+    const input = dom.window.document.getElementById('search') as HTMLInputElement;
+    input.value = query;
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalled();
+      expect(dom.window.document.querySelector('.loading')).toBeNull();
+    });
+    return { dom, trello, open };
+  }
+
+  it('opens project creation inside the card section with the searched text when nothing matches (AC-6)', async () => {
+    const { dom, trello, open } = await searchProjectsFor('  Obra Nueva  ', []);
+
+    const button = dom.window.document.getElementById('create-project-btn') as HTMLButtonElement;
+    expect(button.textContent).toBe('+ Crear proyecto nuevo');
+    button.click();
+
+    await vi.waitFor(() => expect(trello.closePopup).toHaveBeenCalled());
+    expect(trello.set).toHaveBeenCalledWith('card', 'private', 'holdedCreateProjectOpen', { name: 'Obra Nueva' });
+    expect(open).not.toHaveBeenCalled();
+    expect(trello.popup).not.toHaveBeenCalled();
+
+    dom.window.close();
+  });
+
+  it('offers project creation with 3 results or fewer, not with more (AC-6)', async () => {
+    const project = (n: number) => ({ id: `project-${n}`, name: `Obra ${n}` });
+
+    const few = await searchProjectsFor('Obra', [project(1), project(2), project(3)]);
+    const button = few.dom.window.document.getElementById('create-project-btn') as HTMLButtonElement;
+    expect(button?.textContent).toBe('+ Crear proyecto nuevo');
+    button.click();
+    await vi.waitFor(() => expect(few.trello.closePopup).toHaveBeenCalled());
+    expect(few.trello.set).toHaveBeenCalledWith('card', 'private', 'holdedCreateProjectOpen', { name: 'Obra' });
+    expect(few.open).not.toHaveBeenCalled();
+    few.dom.window.close();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+
+    const many = await searchProjectsFor('Obra', [project(1), project(2), project(3), project(4)]);
+    expect(many.dom.window.document.getElementById('create-project-btn')).toBeNull();
+    many.dom.window.close();
+  });
+
   it('forwards the contact click event when opening the address-selection popup', async () => {
     const { dom, trello } = installPopupDom(`
       <input id="search" />

@@ -18,11 +18,8 @@ function renderResults(projects: HoldedProject[], query: string) {
   }
 
   if (projects.length === 0) {
-    resultsDiv.innerHTML = '<div class="empty">No se encontraron proyectos.</div>' +
-      '<button class="create-btn" id="create-project-btn">+ Crear proyecto en Holded</button>';
-    document.getElementById('create-project-btn')!.addEventListener('click', () => {
-      window.open('https://app.holded.com/projects/view', '_blank');
-    });
+    resultsDiv.innerHTML = '<div class="empty">No se encontraron proyectos.</div>';
+    addCreateButton();
     return;
   }
   // CRM values go in as text (textContent, dataset), never as HTML.
@@ -35,12 +32,19 @@ function renderResults(projects: HoldedProject[], query: string) {
   }));
 
   if (projects.length <= 3) {
-    resultsDiv.insertAdjacentHTML('beforeend',
-      '<button class="create-btn" id="create-project-btn">+ Crear proyecto en Holded</button>');
-    document.getElementById('create-project-btn')!.addEventListener('click', () => {
-      window.open('https://app.holded.com/projects/view', '_blank');
-    });
+    addCreateButton();
   }
+}
+
+function addCreateButton() {
+  resultsDiv.insertAdjacentHTML('beforeend',
+    '<button class="create-btn" id="create-project-btn">+ Crear proyecto nuevo</button>');
+  document.getElementById('create-project-btn')!.addEventListener('click', async () => {
+    // Popups close on blur, so the card-back section renders the form inline,
+    // starting from the text the user searched for.
+    await t.set('card', 'private', 'holdedCreateProjectOpen', { name: searchInput.value.trim() });
+    t.closePopup();
+  });
 }
 
 function createResultItem(name: string, subtitle: string): HTMLDivElement {
