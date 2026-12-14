@@ -2248,6 +2248,53 @@ describe('card-back document view (internal API v2)', () => {
     expect(dom.window.document.querySelector('section[aria-label="Proyecto creado"]')).toBeNull();
   });
 
+  it('still offers to finish the link when the card already has the pending project but its description failed (C2 iter 2, AC-8)', async () => {
+    // The popup saved holdedData.projectId, the description PUT failed and the popup was
+    // closed: on reopening the card, the pending project is the one already linked.
+    const pending = { id: 'project-1', name: 'Proyecto largo', contactName: 'Cliente largo', key: 'OBR1' };
+    const { dom, pluginData, popupCalls, rerender } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { pluginData: { holdedPendingProject: pending } },
+    );
+    await waitForRender();
+
+    expect(dom.window.document.querySelector('.tag-project')).not.toBeNull();
+    const section = dom.window.document.querySelector('section[aria-label="Proyecto creado"]');
+    expect(section?.textContent).toContain('Proyecto largo');
+    expect(section?.textContent).toContain('falta su bloque en la descripción');
+    const finish = section.querySelector('.create-contact-address');
+    expect(finish.textContent).toBe('Completar vínculo');
+    finish.click();
+    expect(popupCalls).toHaveLength(1);
+    expect(popupCalls[0]).toEqual(expect.objectContaining({ url: './src/popups/search-project.html?created=1' }));
+    expect(popupCalls[0].mouseEvent).toBeTruthy();
+
+    // The popup removes the pending project once the description is written.
+    delete pluginData.holdedPendingProject;
+    rerender();
+    await waitForRender();
+    expect(dom.window.document.querySelector('section[aria-label="Proyecto creado"]')).toBeNull();
+  });
+
+  it('switches the pending-project notice to «Completar vínculo» when the card gets that project (C2 iter 2, AC-8)', async () => {
+    const pending = { id: 'project-1', name: 'Proyecto largo' };
+    const { dom, setCalls, rerender } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { projectId: null, pluginData: { holdedPendingProject: pending } },
+    );
+    await waitForRender();
+    const button = () => dom.window.document.querySelector('section[aria-label="Proyecto creado"] .create-contact-address');
+    expect(button()?.textContent).toBe('Vincular a la tarjeta');
+
+    // The popup saves holdedData and Trello re-renders before the description write fails.
+    const trello = dom.window.TrelloPowerUp.iframe();
+    await trello.set('card', 'shared', 'holdedData', { contactId: 'contact-1', contactName: 'Cliente largo', projectId: 'project-1', projectName: 'Proyecto largo' });
+    rerender();
+    await waitForRender();
+    expect(setCalls.length).toBeGreaterThan(0);
+    expect(button()?.textContent).toBe('Completar vínculo');
+  });
+
   it('does not offer the pending project once the card has a project (C2, AC-8)', async () => {
     const { dom } = loadCardBack(
       { salesOrders: [], waybills: [], estimates: [] },

@@ -316,6 +316,26 @@ describe('popup search behavior', () => {
     dom.window.close();
   });
 
+  it('finishes the description of a pending project the card already has, without creating it again (C2 iter 2, AC-8)', async () => {
+    const { dom, trello, stored } = openCreatedProjectPopup();
+    // A previous attempt saved the card data and then failed the description write.
+    stored.holdedData = { contactId: 'customer-1', contactName: 'Cliente Uno', projectId: 'project-9', projectName: 'Obra Nueva' };
+    trello.card.mockResolvedValue({ id: 'card-1', desc: 'Nota original' });
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchImpl);
+
+    await import('./popups/search-project');
+
+    await vi.waitFor(() => expect(trello.closePopup).toHaveBeenCalled());
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][0]).toContain('https://api.trello.com/1/cards/card-1');
+    const description = JSON.parse(fetchImpl.mock.calls[0][1].body).desc;
+    expect(description).toContain('{{ project: Obra Nueva }}');
+    expect(description.endsWith('Nota original')).toBe(true);
+    expect(stored.holdedPendingProject).toBeUndefined();
+    dom.window.close();
+  });
+
   it('falls back to the project search when no created project is pending (AC-8)', async () => {
     const { dom, trello } = installPopupDom(`
       <input id="search" />

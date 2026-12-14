@@ -115,7 +115,8 @@ anchored there. That popup links it like a list pick (it can write the descripti
 REST token it shows «Autorizar y vincular», whose click calls `authorize` (Trello blocks it outside a
 click). It removes `holdedPendingProject` only after card data and description are saved; a failure
 offers «Reintentar» without creating again. While the pending project exists and the card has no
-project, the card-back shows «Proyecto creado» with «Vincular a la tarjeta» to reopen that popup.
+project, the card-back shows «Proyecto creado» with «Vincular a la tarjeta» to reopen that popup; if the
+card already has that same project (its description failed), it offers «Completar vínculo» instead.
 
 ## Managed description suffix
 

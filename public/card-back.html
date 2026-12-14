@@ -3122,7 +3122,8 @@
     var CREATE_CONTACT_FLAG = 'holdedCreateContactOpen';
     var CREATE_PROJECT_FLAG = 'holdedCreateProjectOpen';
     var PENDING_PROJECT_KEY = 'holdedPendingProject';
-    var inlineFormKind = null; // 'contact' or 'project' while its shell is shown
+    var inlineFormKind = null; // 'contact', 'project' or 'created-project' while its shell is shown
+    var createdProjectState = null; // which «Proyecto creado» notice is on screen
     var droppedInlineFlag = null; // a flag being removed: renders ignore it meanwhile
     var createdContactName = null;
 
@@ -3197,8 +3198,11 @@
         return;
       }
       if (inlineFormKind === 'project') clearInlineForm();
-      if (!contactOpen && !data.projectId && pendingProject && pendingProject.id && pendingProject.name) {
-        renderCreatedProject(pendingProject);
+      // The popup saves the card data before the description: with that same project
+      // already on the card, the description may still be missing, so keep offering it.
+      if (!contactOpen && pendingProject && pendingProject.id && pendingProject.name &&
+          (!data.projectId || data.projectId === pendingProject.id)) {
+        renderCreatedProject(pendingProject, data.projectId === pendingProject.id);
         return;
       }
       if (inlineFormKind === 'created-project') clearInlineForm();
@@ -3207,14 +3211,19 @@
 
     // A created project waits in holdedPendingProject until the search-project popup
     // links it. If that popup was closed first (or failed), this is how to reopen it.
-    function renderCreatedProject(project) {
-      if (inlineFormKind === 'created-project' && createContactHost.firstChild) return;
+    function renderCreatedProject(project, onCard) {
+      var state = project.id + (onCard ? ':on-card' : ':pending');
+      if (inlineFormKind === 'created-project' && createContactHost.firstChild && createdProjectState === state) return;
       clearInlineForm();
       inlineFormKind = 'created-project';
+      createdProjectState = state;
       renderCreateContactShell('Proyecto creado',
         '<div class="create-contact-body">' +
-          '<span><strong>' + escapeHtml(project.name) + '</strong> ya está en Holded. Vincúlalo para añadirlo a la tarjeta y a su descripción.</span>' +
-          '<button type="button" class="create-contact-address">Vincular a la tarjeta</button>' +
+          (onCard
+            ? '<span><strong>' + escapeHtml(project.name) + '</strong> está en la tarjeta, pero falta su bloque en la descripción.</span>' +
+              '<button type="button" class="create-contact-address">Completar vínculo</button>'
+            : '<span><strong>' + escapeHtml(project.name) + '</strong> ya está en Holded. Vincúlalo para añadirlo a la tarjeta y a su descripción.</span>' +
+              '<button type="button" class="create-contact-address">Vincular a la tarjeta</button>') +
         '</div>',
         dismissCreatedProject);
       createContactHost.querySelector('.create-contact-address').addEventListener('click', openLinkProjectPopup);
