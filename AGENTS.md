@@ -109,8 +109,9 @@ fallback if the popup is dismissed.
 a time: the newly requested one replaces the other and clears its flag). Name and customer are required;
 the customer starts as the card's and is searched with `searchContacts`. The form creates through
 `POST /v2/projects` with a `createSubmissionKeyer` key and `postMessage`s `holded:project-created` (project
-plus button position). The card-back saves it as `holdedPendingProject` (card-private,
-`src/pending-project.ts`), removes the flag, closes the form and opens `search-project.html?created=1`
+plus button position). If saving it fails, the card-back answers `holded:project-link-error` and the form
+offers «Reintentar», which posts the same project again (no second POST). The card-back saves it as
+`holdedPendingProject` (card-private, `src/pending-project.ts`), removes the flag, closes the form and opens `search-project.html?created=1`
 anchored there. That popup links it like a list pick (it can write the description) and closes. With no
 REST token it shows «Autorizar y vincular», whose click calls `authorize` (Trello blocks it outside a
 click). It removes `holdedPendingProject` only after card data and description are saved; a failure

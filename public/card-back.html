@@ -3362,7 +3362,14 @@
           renderCreatedProject(project);
           t.sizeTo(contentDiv).catch(function() {});
         }).catch(function(err) {
+          // The project exists in Holded: the form keeps it and offers «Reintentar»,
+          // which posts it again without creating it a second time.
           console.error('Holded: error saving the created project', err);
+          if (!frame.contentWindow) return;
+          frame.contentWindow.postMessage({
+            type: 'holded:project-link-error',
+            message: 'No se pudo guardar el proyecto creado en la tarjeta. Pulsa Reintentar para vincularlo.',
+          }, window.location.origin);
         });
       }
     });

@@ -32,6 +32,7 @@ const contactPicker = document.getElementById('contact-picker') as HTMLDivElemen
 const contactSearch = document.getElementById('contact-search') as HTMLInputElement;
 const contactResults = document.getElementById('contact-results') as HTMLDivElement;
 const submitBtn = document.getElementById('submit-btn') as HTMLButtonElement;
+const linkRetryBtn = document.getElementById('link-retry-btn') as HTMLButtonElement;
 const errorMsg = document.getElementById('error-msg') as HTMLDivElement;
 
 interface SelectedContact {
@@ -42,6 +43,8 @@ interface SelectedContact {
 let selected: SelectedContact | null = null;
 let submitting = false;
 let created = false;
+// The project Holded already created: retries hand this one over again, never a new POST.
+let createdProject: HoldedProject | null = null;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchSeq = 0;
 
@@ -175,18 +178,13 @@ async function submit() {
     const project = await createProject(proxyAuth, payload, submissionKeyer.keyFor(JSON.stringify(payload)));
     submissionKeyer.reset();
     created = true;
-    const linked: HoldedProject = {
+    createdProject = {
       id: project.id,
       name: project.name || payload.name,
       contactName: project.contactName || customer.name,
       key: project.key ?? null,
     };
-    // The card-back links it through a popup anchored under this button.
-    const rect = submitBtn.getBoundingClientRect();
-    window.parent.postMessage(
-      { type: 'holded:project-created', project: linked, anchor: { x: rect.left, y: rect.bottom } },
-      window.location.origin,
-    );
+    handOverCreatedProject(submitBtn);
   } catch (err) {
     errorMsg.textContent = (err as Error).message;
     errorMsg.hidden = false;
@@ -197,6 +195,37 @@ async function submit() {
     updateSubmitState();
   }
 }
+
+/** The card-back saves it and links it through a popup anchored under `anchor`. */
+function handOverCreatedProject(anchor: HTMLElement) {
+  const rect = anchor.getBoundingClientRect();
+  window.parent.postMessage(
+    { type: 'holded:project-created', project: createdProject, anchor: { x: rect.left, y: rect.bottom } },
+    window.location.origin,
+  );
+}
+
+// The card-back could not save the created project (Trello refused): offer a retry
+// of that hand-over only. «Crear» stays hidden so nothing is created twice.
+window.addEventListener('message', (event: MessageEvent) => {
+  if (event.source !== window.parent || event.origin !== window.location.origin) return;
+  const data = event.data as { type?: unknown; message?: unknown } | null;
+  if (!createdProject || data?.type !== 'holded:project-link-error') return;
+  errorMsg.textContent = typeof data.message === 'string' && data.message
+    ? data.message
+    : 'No se pudo vincular el proyecto creado.';
+  errorMsg.hidden = false;
+  submitBtn.hidden = true;
+  linkRetryBtn.hidden = false;
+  linkRetryBtn.disabled = false;
+});
+
+linkRetryBtn.addEventListener('click', () => {
+  if (!createdProject || linkRetryBtn.disabled) return;
+  linkRetryBtn.disabled = true;
+  hideError();
+  handOverCreatedProject(linkRetryBtn);
+});
 
 nameInput.addEventListener('input', () => {
   hideError();

@@ -187,6 +187,8 @@ function loadCardBack(documents, options = {}) {
           }),
           set: (...args) => {
             setCalls.push(args);
+            const setError = options.setError?.(args);
+            if (setError) return Promise.reject(setError);
             if (args[2] === 'holdedData') cardData = args[3];
             else pluginData[args[2]] = args[3];
             return Promise.resolve();
@@ -2303,6 +2305,56 @@ describe('card-back document view (internal API v2)', () => {
     await waitForRender();
 
     expect(dom.window.document.querySelector('section[aria-label="Proyecto creado"]')).toBeNull();
+  });
+
+  it('tells the embedded form when saving the created project fails, and a retry saves it and opens the link popup (X2, AC-8)', async () => {
+    let failPending = true;
+    const { dom, pluginData, popupCalls } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      {
+        projectId: null,
+        pluginData: { holdedCreateProjectOpen: { name: 'Obra Nueva' } },
+        setError: (args) => {
+          if (args[2] !== 'holdedPendingProject' || !failPending) return null;
+          failPending = false;
+          return new Error('Trello no responde');
+        },
+      },
+    );
+    await waitForRender();
+    const frame = dom.window.document.querySelector('.create-project-frame');
+    const sent = [];
+    frame.contentWindow.postMessage = (message, targetOrigin) => { sent.push({ message, targetOrigin }); };
+    const project = { id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente largo', key: 'OBR9' };
+    const created = () => dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+      data: { type: 'holded:project-created', project, anchor: { x: 120, y: 340 } },
+      origin: dom.window.location.origin,
+      source: frame.contentWindow,
+    }));
+    const consoleError = vi.spyOn(dom.window.console, 'error').mockImplementation(() => {});
+
+    created();
+    await waitForRender();
+
+    expect(sent).toContainEqual({
+      message: { type: 'holded:project-link-error', message: expect.stringContaining('No se pudo') },
+      targetOrigin: dom.window.location.origin,
+    });
+    expect(popupCalls).toHaveLength(0);
+    expect(pluginData.holdedPendingProject).toBeUndefined();
+    expect(pluginData.holdedCreateProjectOpen).toEqual({ name: 'Obra Nueva' });
+    expect(dom.window.document.querySelector('.create-project-frame')).toBe(frame);
+
+    // «Reintentar» in the form posts the same project again (no new creation).
+    created();
+    await waitForRender();
+
+    expect(pluginData.holdedPendingProject).toEqual(project);
+    expect(popupCalls).toHaveLength(1);
+    expect(popupCalls[0]).toEqual(expect.objectContaining({ url: './src/popups/search-project.html?created=1' }));
+    expect(pluginData.holdedCreateProjectOpen).toBeUndefined();
+    expect(dom.window.document.querySelector('.create-project-frame')).toBeNull();
+    consoleError.mockRestore();
   });
 
   it('ignores project-created messages that do not come from the embedded form (AC-8)', async () => {

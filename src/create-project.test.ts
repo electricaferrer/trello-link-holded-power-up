@@ -257,6 +257,47 @@ describe('embedded create-project form', () => {
     expect(JSON.parse(second[1].body)).toEqual({ name: 'Obra Nueva', contactId: 'contact-8' });
   });
 
+  it('after a creation, a link error from the card section offers «Reintentar» that hands the same project again without creating (X2, AC-8)', async () => {
+    const { dom, $, fetchImpl, posted } = await loadForm(undefined, { projectResponses: [json(created, 201)] });
+    const handovers = () => posted.filter(({ data }) => data.type === 'holded:project-created');
+    const fromParent = (data, origin = ORIGIN) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+      data,
+      origin,
+      source: dom.window,
+    }));
+
+    $('#submit-btn').click();
+    await vi.waitFor(() => expect(handovers()).toHaveLength(1));
+    expect($('#link-retry-btn').hidden).toBe(true);
+
+    // Messages from another origin are ignored.
+    fromParent({ type: 'holded:project-link-error', message: 'x' }, 'https://evil.example');
+    expect($('#link-retry-btn').hidden).toBe(true);
+
+    fromParent({ type: 'holded:project-link-error', message: 'No se pudo guardar el proyecto creado en la tarjeta.' });
+    expect($('#error-msg').hidden).toBe(false);
+    expect($('#error-msg').textContent).toBe('No se pudo guardar el proyecto creado en la tarjeta.');
+    expect($('#link-retry-btn').hidden).toBe(false);
+    expect($('#link-retry-btn').textContent).toBe('Reintentar');
+    expect($('#link-retry-btn').disabled).toBe(false);
+
+    // «Crear» never sends again while there is a created project.
+    expect($('#submit-btn').hidden || $('#submit-btn').disabled).toBe(true);
+    $('#submit-btn').click();
+    $('#name').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    $('#link-retry-btn').click();
+    expect(handovers()).toHaveLength(2);
+    expect(handovers()[1].data.project).toEqual(created);
+    expect(handovers()[1].data.anchor).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+    expect(handovers()[1].targetOrigin).toBe(ORIGIN);
+    expect($('#link-retry-btn').disabled).toBe(true);
+    expect($('#error-msg').hidden).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(projectCalls(fetchImpl)).toHaveLength(1);
+  });
+
   it('follows the Trello light/dark theme like the create-contact form', () => {
     const form = readFileSync(resolve(__dirname, 'popups/create-project.html'), 'utf8');
     expect(form).toMatch(/:root\s*\{[^}]*color-scheme:\s*light dark/);
