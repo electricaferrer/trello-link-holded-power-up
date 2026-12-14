@@ -260,7 +260,7 @@
     .create-contact-cancel:focus-visible { outline: 2px solid var(--create-contact-focus); outline-offset: 1px; }
     .create-contact-cancel .tag-close-icon { width: 10px; height: 10px; fill: currentColor; }
     /* The nested form only sees Trello's dark mode through its owner's color-scheme. */
-    .create-contact-frame { display: block; width: 100%; height: 470px; border: 0; color-scheme: light dark; }
+    .create-project-frame, .create-contact-frame { display: block; width: 100%; height: 470px; border: 0; color-scheme: light dark; }
     .create-contact-body { display: grid; gap: 8px; padding: 10px; font-size: 13px; line-height: 18px; }
     .create-contact-address {
       justify-self: start;
@@ -1519,7 +1519,7 @@
       var request = t.jwt().then(function(token) {
         var expiresAt = jwtExpiresAt(token);
         proxyJwt = expiresAt ? { token: token, refreshAt: expiresAt - PROXY_JWT_REFRESH_MARGIN_MS } : null;
-        sendProxyJwtToCreateContactFrame(token);
+        sendProxyJwtToEmbeddedForm(token);
         return token;
       });
       proxyJwtRequest = request;
@@ -1544,11 +1544,17 @@
       return cached ? sendWith(cached) : getProxyJwt(false).then(sendWith);
     }
 
-    // The embedded create-contact form has no Trello context: hand it the JWT,
-    // only to this same origin, when it loads and whenever the JWT is renewed.
-    // These notices skip a JWT the frame already has.
-    function sendProxyJwtToCreateContactFrame(token) {
-      var frame = createContactHost && createContactHost.querySelector('.create-contact-frame');
+    // The embedded create-contact and create-project forms have no Trello context:
+    // hand the open one the JWT, only to this same origin, when it loads and whenever
+    // the JWT is renewed. These notices skip a JWT the frame already has.
+    var EMBEDDED_FORM_FRAME = '.create-contact-frame, .create-project-frame';
+
+    function embeddedFormFrame() {
+      return createContactHost ? createContactHost.querySelector(EMBEDDED_FORM_FRAME) : null;
+    }
+
+    function sendProxyJwtToEmbeddedForm(token) {
+      var frame = embeddedFormFrame();
       if (!frame || !frame.contentWindow) return;
       if (proxyJwtSentToFrame && proxyJwtSentToFrame.frame === frame.contentWindow && proxyJwtSentToFrame.token === token) return;
       proxyJwtSentToFrame = { frame: frame.contentWindow, token: token };
@@ -1558,10 +1564,10 @@
     // The form asked for a JWT (a 401 or a spent one). An explicit request is always
     // answered: with the renewed JWT, even when Trello returns the same one, or with
     // a bridge error so the form's submit fails instead of hanging.
-    function answerCreateContactFrameJwtRequest(frameWindow) {
+    function answerEmbeddedFormJwtRequest(frameWindow) {
       proxyJwtSentToFrame = null; // getProxyJwt(true) then posts whatever JWT it gets
       getProxyJwt(true).catch(function() {
-        var frame = createContactHost && createContactHost.querySelector('.create-contact-frame');
+        var frame = embeddedFormFrame();
         if (!frame || frame.contentWindow !== frameWindow) return;
         frameWindow.postMessage({ type: 'ef-proxy-jwt-error' }, window.location.origin);
       });
@@ -3103,23 +3109,45 @@
       if (e.key === 'Escape') setActionsMenuOpen(false);
     });
 
-    // Contact creation renders inline (not in a popup, which closes on blur) so the
-    // card stays usable for copying data into the form. The form itself is
-    // create-contact.html embedded in a frame that lives outside #main, so card
-    // re-renders don't reload it and wipe what the user typed.
+    // Contact and project creation render inline (not in a popup, which closes on
+    // blur) so the card stays usable for copying data into the form. Each form is its
+    // page (create-contact.html, create-project.html) embedded in a frame that lives
+    // outside #main, so card re-renders don't reload it and wipe what the user typed.
+    // Both share the .create-contact shell and only one is open at a time.
     var mainDiv = document.getElementById('main');
     var createContactHost = document.getElementById('create-contact-host');
     var CREATE_CONTACT_FLAG = 'holdedCreateContactOpen';
+    var CREATE_PROJECT_FLAG = 'holdedCreateProjectOpen';
+    var inlineFormKind = null; // 'contact' or 'project' while its shell is shown
+    var droppedInlineFlag = null; // a flag being removed: renders ignore it meanwhile
     var createdContactName = null;
+
+    function clearInlineForm() {
+      createContactHost.innerHTML = '';
+      inlineFormKind = null;
+    }
 
     function closeCreateContact() {
       createdContactName = null;
-      createContactHost.innerHTML = '';
+      clearInlineForm();
       t.sizeTo(contentDiv).catch(function() {});
       return t.remove('card', 'private', CREATE_CONTACT_FLAG).catch(function() {});
     }
 
-    function renderCreateContactShell(title, bodyHtml) {
+    function closeCreateProject() {
+      clearInlineForm();
+      t.sizeTo(contentDiv).catch(function() {});
+      return t.remove('card', 'private', CREATE_PROJECT_FLAG).catch(function() {});
+    }
+
+    function dropInlineFlag(flag) {
+      droppedInlineFlag = flag;
+      t.remove('card', 'private', flag).catch(function() {}).then(function() {
+        if (droppedInlineFlag === flag) droppedInlineFlag = null;
+      });
+    }
+
+    function renderCreateContactShell(title, bodyHtml, onClose) {
       createContactHost.innerHTML =
         '<section class="create-contact" aria-label="' + title + '">' +
           '<div class="create-contact-header">' +
@@ -3128,18 +3156,50 @@
           '</div>' +
           bodyHtml +
         '</section>';
-      createContactHost.querySelector('.create-contact-cancel').addEventListener('click', closeCreateContact);
+      createContactHost.querySelector('.create-contact-cancel').addEventListener('click', onClose || closeCreateContact);
+    }
+
+    function watchEmbeddedFormLoad() {
+      embeddedFormFrame().addEventListener('load', function() {
+        // contentWindow survives navigation: anything posted before this load may be lost.
+        proxyJwtSentToFrame = null;
+        getProxyJwt(false).then(sendProxyJwtToEmbeddedForm).catch(function() {});
+      });
+    }
+
+    // One inline form at a time: when both flags are set, the one just requested
+    // (not the one on screen) wins and the other flag is cleared.
+    function renderInlineForms(contactOpen, projectRequest, data) {
+      var projectOpen = Boolean(projectRequest);
+      if (contactOpen && projectOpen) {
+        if (inlineFormKind === 'project') {
+          projectOpen = false;
+          dropInlineFlag(CREATE_PROJECT_FLAG);
+        } else {
+          contactOpen = false;
+          dropInlineFlag(CREATE_CONTACT_FLAG);
+        }
+      }
+      if (projectOpen) {
+        createdContactName = null;
+        renderCreateProject(projectRequest, data);
+        return;
+      }
+      if (inlineFormKind === 'project') clearInlineForm();
+      renderCreateContact(contactOpen, data);
     }
 
     function renderCreateContact(open, data) {
       if (!open || data.contactId) {
-        if (createContactHost.firstChild) createContactHost.innerHTML = '';
+        if (inlineFormKind === 'contact') clearInlineForm();
         createdContactName = null;
         // Linked through the address popup: the creation flow is done.
         if (open) t.remove('card', 'private', CREATE_CONTACT_FLAG).catch(function() {});
         return;
       }
-      if (createContactHost.firstChild) return;
+      if (inlineFormKind === 'contact' && createContactHost.firstChild) return;
+      clearInlineForm();
+      inlineFormKind = 'contact';
       if (createdContactName !== null) {
         renderCreateContactShell('Contacto creado',
           '<div class="create-contact-body">' +
@@ -3151,11 +3211,32 @@
       }
       renderCreateContactShell('Crear contacto',
         '<iframe class="create-contact-frame" title="Crear contacto" src="./src/popups/create-contact.html?embedded=1"></iframe>');
-      createContactHost.querySelector('.create-contact-frame').addEventListener('load', function() {
-        // contentWindow survives navigation: anything posted before this load may be lost.
-        proxyJwtSentToFrame = null;
-        getProxyJwt(false).then(sendProxyJwtToCreateContactFrame).catch(function() {});
-      });
+      watchEmbeddedFormLoad();
+    }
+
+    // The project form starts from the searched name and the card's customer, which
+    // it can change. Unlike the contact form it stays open when the card has a
+    // customer; it closes once the card has a project.
+    function renderCreateProject(request, data) {
+      if (data.projectId) {
+        if (inlineFormKind === 'project') clearInlineForm();
+        t.remove('card', 'private', CREATE_PROJECT_FLAG).catch(function() {});
+        return;
+      }
+      if (inlineFormKind === 'project' && createContactHost.firstChild) return;
+      clearInlineForm();
+      inlineFormKind = 'project';
+      var params = new URLSearchParams({ embedded: '1' });
+      var name = request && typeof request.name === 'string' ? request.name.trim() : '';
+      if (name) params.set('name', name);
+      if (data.contactId) {
+        params.set('contactId', data.contactId);
+        params.set('contactName', data.contactName || '');
+      }
+      renderCreateContactShell('Crear proyecto',
+        '<iframe class="create-project-frame" title="Crear proyecto" src="./src/popups/create-project.html?' + escapeHtml(params.toString()) + '"></iframe>',
+        closeCreateProject);
+      watchEmbeddedFormLoad();
     }
 
     // t.popup only reads clientX/clientY from mouseEvent to anchor the popup, so a
@@ -3165,6 +3246,17 @@
         title: 'Seleccionar dirección',
         url: './src/popups/select-address.html',
         height: 300,
+        mouseEvent: mouseEvent,
+      });
+    }
+
+    // This section cannot write the description (no reliable REST token), so the
+    // search-project popup links the created project like a pick from its list.
+    function openLinkProjectPopup(mouseEvent) {
+      t.popup({
+        title: 'Vincular proyecto',
+        url: './src/popups/search-project.html?created=1',
+        height: 120,
         mouseEvent: mouseEvent,
       });
     }
@@ -3182,28 +3274,53 @@
       });
     }
 
+    // Mirrors savePendingProject (src/pending-project.ts) for the search-project popup.
+    function savePendingProject(project) {
+      return t.set('card', 'private', 'holdedPendingProject', {
+        id: String(project.id),
+        name: String(project.name),
+        contactName: project.contactName ? String(project.contactName) : null,
+        key: project.key ? String(project.key) : null,
+      });
+    }
+
+    function framePoint(frame, anchor) {
+      var frameRect = frame.getBoundingClientRect();
+      anchor = anchor || {};
+      return {
+        clientX: Math.round(frameRect.left + (Number(anchor.x) || 0)),
+        clientY: Math.round(frameRect.top + (Number(anchor.y) || 0)),
+      };
+    }
+
     window.addEventListener('message', function(e) {
-      var frame = createContactHost.querySelector('.create-contact-frame');
+      var frame = embeddedFormFrame();
       if (!frame || e.source !== frame.contentWindow || e.origin !== window.location.origin) return;
       var message = e.data || {};
-      if (message.type === 'ef-proxy-jwt-request') answerCreateContactFrameJwtRequest(frame.contentWindow);
-      if (message.type === 'holded:contact-form-height' && message.height > 0) {
+      if (message.type === 'ef-proxy-jwt-request') answerEmbeddedFormJwtRequest(frame.contentWindow);
+      if ((message.type === 'holded:contact-form-height' || message.type === 'holded:project-form-height') && message.height > 0) {
         frame.style.height = Math.ceil(message.height) + 'px';
         t.sizeTo(contentDiv).catch(function() {});
       }
-      if (message.type === 'holded:contact-created' && message.pending) {
-        var frameRect = frame.getBoundingClientRect();
-        var anchor = message.anchor || {};
-        var point = {
-          clientX: Math.round(frameRect.left + (Number(anchor.x) || 0)),
-          clientY: Math.round(frameRect.top + (Number(anchor.y) || 0)),
-        };
+      if (message.type === 'holded:contact-created' && message.pending && inlineFormKind === 'contact') {
+        var point = framePoint(frame, message.anchor);
         savePendingContact(message.pending).then(function() {
           openAddressPopup(point);
           createdContactName = message.pending.contactName || '';
-          createContactHost.innerHTML = '';
+          clearInlineForm();
           renderCreateContact(true, {});
           t.sizeTo(contentDiv).catch(function() {});
+        });
+      }
+      var project = message.project;
+      if (message.type === 'holded:project-created' && inlineFormKind === 'project' &&
+          project && typeof project.id === 'string' && project.id && typeof project.name === 'string' && project.name) {
+        var projectPoint = framePoint(frame, message.anchor);
+        savePendingProject(project).then(function() {
+          openLinkProjectPopup(projectPoint);
+          closeCreateProject();
+        }).catch(function(err) {
+          console.error('Holded: error saving the created project', err);
         });
       }
     });
@@ -3212,10 +3329,15 @@
       Promise.all([
         t.get('card', 'shared', 'holdedData'),
         t.get('card', 'private', CREATE_CONTACT_FLAG),
+        t.get('card', 'private', CREATE_PROJECT_FLAG),
       ])
         .then(function(values) {
           var data = values[0] || {};
-          renderCreateContact(Boolean(values[1]), data);
+          renderInlineForms(
+            Boolean(values[1]) && droppedInlineFlag !== CREATE_CONTACT_FLAG,
+            droppedInlineFlag !== CREATE_PROJECT_FLAG ? values[2] : null,
+            data
+          );
           var tags = [];
 
           if (data.contactName) {

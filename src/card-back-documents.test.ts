@@ -241,8 +241,8 @@ function loadCardBack(documents, options = {}) {
 // Wires the real embedded-form JWT bridge (src/proxy-auth.ts) to the card-back's
 // create-contact frame: the frame's postMessage reaches the child, and the child's
 // parent.postMessage reaches the card-back as a message from that frame.
-function connectEmbeddedForm(dom) {
-  const frame = dom.window.document.querySelector('.create-contact-frame');
+function connectEmbeddedForm(dom, frameSelector = '.create-contact-frame') {
+  const frame = dom.window.document.querySelector(frameSelector);
   const origin = dom.window.location.origin;
   const childListeners = [];
   const posted = [];
@@ -2100,6 +2100,149 @@ describe('card-back document view (internal API v2)', () => {
 
     expect(dom.window.localStorage.getItem('holdedPendingContact:card-1')).toBeNull();
     expect(dom.window.document.querySelector('.create-contact-frame')).not.toBeNull();
+  });
+
+  it('shows the create-project form inline with the searched name and the card customer (AC-7)', async () => {
+    const { dom, pluginData, rerender } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { projectId: null, pluginData: { holdedCreateProjectOpen: { name: 'Obra Nueva' } } },
+    );
+    await waitForRender();
+
+    const section = dom.window.document.querySelector('section[aria-label="Crear proyecto"]');
+    expect(section?.querySelector('.create-contact-title')?.textContent).toBe('Crear proyecto');
+    const frame = dom.window.document.querySelector('.create-project-frame');
+    const src = new URL(frame.getAttribute('src'), 'http://127.0.0.1/card-back.html');
+    expect(frame.getAttribute('src').startsWith('./src/popups/create-project.html?embedded=1&')).toBe(true);
+    expect(Object.fromEntries(src.searchParams)).toEqual({
+      embedded: '1',
+      name: 'Obra Nueva',
+      contactId: 'contact-1',
+      contactName: 'Cliente largo',
+    });
+    // The card has a customer: unlike the contact form, the project form stays open.
+    expect(pluginData.holdedCreateProjectOpen).toEqual({ name: 'Obra Nueva' });
+
+    rerender();
+    await waitForRender();
+    expect(dom.window.document.querySelector('.create-project-frame')).toBe(frame);
+
+    section.querySelector('.create-contact-cancel').click();
+    await waitForRender();
+    expect(pluginData.holdedCreateProjectOpen).toBeUndefined();
+    expect(dom.window.document.querySelector('.create-project-frame')).toBeNull();
+    rerender();
+    await waitForRender();
+    expect(dom.window.document.querySelector('.create-project-frame')).toBeNull();
+  });
+
+  it('opens the create-project form without a customer when the card has none (AC-7)', async () => {
+    const { dom } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { contactId: null, projectId: null, pluginData: { holdedCreateProjectOpen: { name: 'Obra' } } },
+    );
+    await waitForRender();
+
+    const frame = dom.window.document.querySelector('.create-project-frame');
+    const src = new URL(frame.getAttribute('src'), 'http://127.0.0.1/card-back.html');
+    expect(Object.fromEntries(src.searchParams)).toEqual({ embedded: '1', name: 'Obra' });
+  });
+
+  it('keeps one inline form open at a time: opening one closes the other (AC-7)', async () => {
+    const { dom, pluginData, rerender } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { contactId: null, projectId: null, pluginData: { holdedCreateContactOpen: true } },
+    );
+    await waitForRender();
+    expect(dom.window.document.querySelector('.create-contact-frame')).not.toBeNull();
+
+    // «+ Crear proyecto nuevo» sets its flag and Trello re-renders the section.
+    pluginData.holdedCreateProjectOpen = { name: 'Obra' };
+    rerender();
+    await waitForRender();
+    expect(dom.window.document.querySelector('.create-contact-frame')).toBeNull();
+    expect(dom.window.document.querySelector('.create-project-frame')).not.toBeNull();
+    expect(pluginData.holdedCreateContactOpen).toBeUndefined();
+
+    pluginData.holdedCreateContactOpen = true;
+    rerender();
+    await waitForRender();
+    expect(dom.window.document.querySelector('.create-project-frame')).toBeNull();
+    expect(dom.window.document.querySelector('.create-contact-frame')).not.toBeNull();
+    expect(pluginData.holdedCreateProjectOpen).toBeUndefined();
+  });
+
+  it('links the created project through the search-project popup anchored on «Crear» (AC-8)', async () => {
+    const { dom, pluginData, popupCalls } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { projectId: null, pluginData: { holdedCreateProjectOpen: { name: 'Obra Nueva' } } },
+    );
+    await waitForRender();
+
+    const frame = dom.window.document.querySelector('.create-project-frame');
+    const project = { id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente largo', key: 'OBR9' };
+    dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+      data: { type: 'holded:project-created', project, anchor: { x: 120, y: 340 } },
+      origin: dom.window.location.origin,
+      source: frame.contentWindow,
+    }));
+    await waitForRender();
+
+    expect(pluginData.holdedPendingProject).toEqual(project);
+    expect(popupCalls).toHaveLength(1);
+    expect(popupCalls[0]).toEqual(expect.objectContaining({ url: './src/popups/search-project.html?created=1' }));
+    expect(popupCalls[0].mouseEvent).toEqual({ clientX: 120, clientY: 340 });
+    expect(pluginData.holdedCreateProjectOpen).toBeUndefined();
+    expect(dom.window.document.querySelector('.create-project-frame')).toBeNull();
+  });
+
+  it('ignores project-created messages that do not come from the embedded form (AC-8)', async () => {
+    const { dom, pluginData, popupCalls } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { projectId: null, pluginData: { holdedCreateProjectOpen: { name: 'Obra' } } },
+    );
+    await waitForRender();
+
+    dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+      data: { type: 'holded:project-created', project: { id: 'x', name: 'X' } },
+      origin: 'https://evil.example',
+    }));
+    dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+      data: { type: 'holded:project-created', project: { id: 'x', name: 'X' } },
+      origin: dom.window.location.origin,
+      source: dom.window,
+    }));
+    await waitForRender();
+
+    expect(pluginData.holdedPendingProject).toBeUndefined();
+    expect(popupCalls).toHaveLength(0);
+    expect(dom.window.document.querySelector('.create-project-frame')).not.toBeNull();
+  });
+
+  it('gives the embedded create-project form its JWT and its height like the contact form (AC-7)', async () => {
+    const token = fakeTrelloJwt('project');
+    const { dom } = loadCardBack(
+      { salesOrders: [], waybills: [], estimates: [] },
+      { projectId: null, pluginData: { holdedCreateProjectOpen: { name: 'Obra' } }, jwtTokens: [token] },
+    );
+    await waitForRender();
+    const { frame, posted, source } = connectEmbeddedForm(dom, '.create-project-frame');
+    frame.dispatchEvent(new dom.window.Event('load'));
+    await waitForRender();
+    expect(posted).toEqual([{ type: 'ef-proxy-jwt', jwt: token }]);
+    expect(await source.jwt()).toBe(token);
+
+    dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+      data: { type: 'holded:project-form-height', height: 231.4 },
+      origin: dom.window.location.origin,
+      source: frame.contentWindow,
+    }));
+    expect(frame.style.height).toBe('232px');
+  });
+
+  it('lets the embedded create-project form follow the Trello light/dark theme (AC-7)', () => {
+    const cardBack = readFileSync(resolve(__dirname, '../public/card-back.html'), 'utf8');
+    expect(cardBack).toMatch(/\.create-project-frame[^{]*\{[^}]*color-scheme:\s*light dark/);
   });
 
   it('shows the client chip alongside the project placeholder when only the contact is linked', async () => {
