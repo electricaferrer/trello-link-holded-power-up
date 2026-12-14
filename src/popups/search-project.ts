@@ -3,6 +3,7 @@ import { getCardData, setCardData } from '../storage';
 import { syncDescriptionSection } from '../description-tags';
 import { updateCardDescription } from '../trello-api';
 import { TRELLO_APP_KEY } from '../config';
+import { getPendingProject, removePendingProject } from '../pending-project';
 import type { HoldedProject, TrelloContext } from '../types';
 
 const t = window.TrelloPowerUp.iframe({ appKey: TRELLO_APP_KEY, appName: 'Holded' }) as unknown as TrelloContext;
@@ -111,3 +112,20 @@ searchInput.addEventListener('input', () => {
 });
 
 renderResults([], '');
+
+// Opened by the card-back right after its inline form created a project: the
+// section cannot write the description, so this popup links it and closes.
+async function linkCreatedProject() {
+  const project = await getPendingProject(t);
+  if (!project) return;
+  resultsDiv.innerHTML = '<div class="loading">Vinculando proyecto...</div>';
+  await removePendingProject(t);
+  await selectProject(project);
+}
+
+if (new URLSearchParams(window.location.search).get('created') === '1') {
+  linkCreatedProject().catch((err) => {
+    console.error('Holded: error linking the created project', err);
+    showSearchError(err);
+  });
+}

@@ -154,6 +154,64 @@ describe('popup search behavior', () => {
     many.dom.window.close();
   });
 
+  it('links the project created in the card section like a project picked from the list (AC-8)', async () => {
+    const { dom, trello } = installPopupDom(`
+      <input id="search" />
+      <div id="results"></div>
+    `);
+    dom.reconfigure({ url: 'https://power-up.test/src/popups/search-project.html?created=1' });
+    const stored: Record<string, unknown> = {
+      holdedData: { contactId: 'customer-1', contactName: 'Cliente Uno' },
+      holdedPendingProject: { id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente Uno', key: 'OBR9' },
+    };
+    trello.get.mockImplementation(async (_scope, _visibility, key) => stored[key]);
+    trello.set.mockImplementation(async (_scope, _visibility, key, value) => { stored[key] = value; });
+    trello.remove.mockImplementation(async (_scope, _visibility, key) => { delete stored[key]; });
+    trello.card.mockResolvedValue({ id: 'card-1', desc: 'Nota de montaje.' });
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchImpl);
+
+    await import('./popups/search-project');
+
+    await vi.waitFor(() => expect(trello.closePopup).toHaveBeenCalled());
+    expect(trello.set).toHaveBeenCalledWith('card', 'shared', 'holdedData', {
+      contactId: 'customer-1',
+      contactName: 'Cliente Uno',
+      projectId: 'project-9',
+      projectName: 'Obra Nueva',
+    });
+    expect(stored.holdedPendingProject).toBeUndefined();
+    // Only the Trello description write: no project search.
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][0]).toContain('https://api.trello.com/1/cards/card-1');
+    const description = JSON.parse(fetchImpl.mock.calls[0][1].body).desc;
+    expect(description.startsWith('## Cliente y proyecto\n\n')).toBe(true);
+    expect(description).toContain('{{ project: Obra Nueva }}');
+    expect(description).toContain('/pedido/nuevo?projectId=project-9&customerId=customer-1');
+    expect(description.endsWith('Nota de montaje.')).toBe(true);
+
+    dom.window.close();
+  });
+
+  it('falls back to the project search when no created project is pending (AC-8)', async () => {
+    const { dom, trello } = installPopupDom(`
+      <input id="search" />
+      <div id="results"></div>
+    `);
+    dom.reconfigure({ url: 'https://power-up.test/src/popups/search-project.html?created=1' });
+    trello.get.mockResolvedValue(undefined);
+
+    await import('./popups/search-project');
+
+    await vi.waitFor(() => {
+      expect(dom.window.document.querySelector('.empty')?.textContent).toBe('Busca un proyecto por nombre');
+    });
+    expect(trello.set).not.toHaveBeenCalled();
+    expect(trello.closePopup).not.toHaveBeenCalled();
+
+    dom.window.close();
+  });
+
   it('forwards the contact click event when opening the address-selection popup', async () => {
     const { dom, trello } = installPopupDom(`
       <input id="search" />
