@@ -261,6 +261,8 @@
     .create-contact-cancel .tag-close-icon { width: 10px; height: 10px; fill: currentColor; }
     /* The nested form only sees Trello's dark mode through its owner's color-scheme. */
     .create-project-frame, .create-contact-frame { display: block; width: 100%; height: 470px; border: 0; color-scheme: light dark; }
+    /* Starting height close to the short project form; its ResizeObserver sets the exact one. */
+    .create-project-frame { height: 210px; }
     .create-contact-body { display: grid; gap: 8px; padding: 10px; font-size: 13px; line-height: 18px; }
     .create-contact-address {
       justify-self: start;
