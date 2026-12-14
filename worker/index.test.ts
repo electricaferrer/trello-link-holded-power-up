@@ -1829,6 +1829,80 @@ describe('Worker /v2 internal-API document routes', () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'code already used' });
   });
+
+  function createProjectRequest(body: unknown, query = '?idempotencyKey=idem-p1'): Request {
+    return new Request(`https://proxy.test/v2/projects${query}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+  }
+
+  it('creates a project through the internal API with only name and contactId (AC-9)', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(internalJson({
+      id: 'project-9',
+      name: 'Obra Nueva',
+      key: 'OBR9',
+      description: '',
+      contactId: 'contact-1',
+      contactName: 'Cliente Uno',
+      status: null,
+      archived: false,
+      billable: true,
+      startDate: null,
+      dueDate: null,
+      deletedAt: null,
+    }, 201));
+    vi.stubGlobal('fetch', fetchImpl);
+
+    const response = await worker.fetch(
+      createProjectRequest({ name: '  Obra Nueva ', contactId: 'contact-1', extra: 'dropped' }),
+      envV2,
+    );
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente Uno', key: 'OBR9' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][0]).toBe(`${INTERNAL_BASE}/projects`);
+    const init = fetchImpl.mock.calls[0][1];
+    expect(init.method).toBe('POST');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer efk_test', 'Idempotency-Key': 'idem-p1' });
+    // platform's CreateProject has additionalProperties: false.
+    expect(JSON.parse(init.body)).toEqual({ name: 'Obra Nueva', contactId: 'contact-1' });
+  });
+
+  it.each([
+    ['no name', { contactId: 'contact-1' }],
+    ['a blank name', { name: '   ', contactId: 'contact-1' }],
+    ['a name that is not text', { name: 42, contactId: 'contact-1' }],
+    ['no contactId', { name: 'Obra' }],
+    ['a blank contactId', { name: 'Obra', contactId: ' ' }],
+    ['a contactId that is not text', { name: 'Obra', contactId: 7 }],
+    ['a body that is not an object', ['Obra', 'contact-1']],
+    ['malformed JSON', '{"name":'],
+  ])('rejects a project with %s with 400 without calling the internal API (AC-9)', async (_name, body) => {
+    const fetchImpl = vi.fn();
+    vi.stubGlobal('fetch', fetchImpl);
+
+    const response = await worker.fetch(createProjectRequest(body), envV2);
+
+    expect(response.status).toBe(400);
+    expect(typeof (await response.json() as { error: unknown }).error).toBe('string');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [400, { error: { code: 'INVALID_REQUEST', message: 'contactId is not a live contact' } }, 400, 'contactId is not a live contact'],
+    [409, { error: { code: 'IDEMPOTENCY_CONFLICT', message: 'Key reused' } }, 409, 'La operación ya se procesó o está en curso.'],
+    [502, { error: { code: 'WRITE_VERIFICATION_FAILED', message: 'Holded could not confirm the project' } }, 502, 'Holded could not confirm the project'],
+  ])('forwards an internal API %s on project creation like contact creation (AC-9)', async (status, upstream, expectedStatus, expectedError) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(internalJson(upstream, status)));
+
+    const response = await worker.fetch(createProjectRequest({ name: 'Obra', contactId: 'contact-1' }), envV2);
+
+    expect(response.status).toBe(expectedStatus);
+    expect(await response.json()).toEqual({ error: expectedError });
+  });
 });
 
 describe('Worker access control (Trello Power-Up JWT)', () => {
@@ -1846,6 +1920,11 @@ describe('Worker access control (Trello Power-Up JWT)', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'X' }),
+    })],
+    ['POST /v2/projects', () => new Request('https://proxy.test/v2/projects?idempotencyKey=idem-p1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Obra', contactId: 'contact-1' }),
     })],
     ['POST shipping address', () => new Request('https://proxy.test/v2/contacts/contact-1/shipping-addresses?idempotencyKey=idem-2', {
       method: 'POST',
