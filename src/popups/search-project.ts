@@ -11,10 +11,13 @@ const searchInput = document.getElementById('search') as HTMLInputElement;
 const resultsDiv = document.getElementById('results') as HTMLDivElement;
 
 let debounceTimer: ReturnType<typeof setTimeout>;
+// The project created in the card section that this popup links (?created=1).
+let createdProject: HoldedProject | null = null;
 
 function renderResults(projects: HoldedProject[], query: string) {
   if (!query) {
     resultsDiv.innerHTML = '<div class="empty">Busca un proyecto por nombre</div>';
+    addCreateButton();
     return;
   }
 
@@ -38,6 +41,8 @@ function renderResults(projects: HoldedProject[], query: string) {
 }
 
 function addCreateButton() {
+  // No second creation while a created project waits to be linked.
+  if (createdProject) return;
   resultsDiv.insertAdjacentHTML('beforeend',
     '<button class="create-btn" id="create-project-btn">+ Crear proyecto nuevo</button>');
   document.getElementById('create-project-btn')!.addEventListener('click', async () => {
@@ -121,7 +126,11 @@ searchInput.addEventListener('input', () => {
   debounceTimer = setTimeout(doSearch, 300);
 });
 
-renderResults([], '');
+const linksCreatedProject = new URLSearchParams(window.location.search).get('created') === '1';
+
+// With ?created=1 the empty state (and its create button) waits until no
+// project is known to be pending, so a second creation cannot start mid-link.
+if (!linksCreatedProject) renderResults([], '');
 
 // Opened by the card-back right after its inline form created a project: the
 // section cannot write the description, so this popup links it, like a pick from
@@ -129,7 +138,6 @@ renderResults([], '');
 // the description are saved; any failure keeps it and offers a retry here, which
 // never creates the project again.
 const REST_SCOPE = { expiration: 'never', scope: 'read,write' };
-let createdProject: HoldedProject | null = null;
 
 function showLinkAction(message: string, label: string, needsAuthorization: boolean, isError: boolean) {
   const text = document.createElement('div');
@@ -199,11 +207,14 @@ async function linkCreatedProject() {
 
 async function startCreatedProjectLink() {
   createdProject = await getPendingProject(t);
-  if (!createdProject) return;
+  if (!createdProject) {
+    if (!searchInput.value.trim()) renderResults([], '');
+    return;
+  }
   await offerCreatedProjectLink();
 }
 
-if (new URLSearchParams(window.location.search).get('created') === '1') {
+if (linksCreatedProject) {
   startCreatedProjectLink().catch((err) => {
     console.error('Holded: error linking the created project', err);
     showSearchError(err);
