@@ -478,6 +478,123 @@ describe('popup search behavior', () => {
     dom.window.close();
   });
 
+  async function openCreatedProjectPopupWithSlowRead() {
+    const popup = openCreatedProjectPopup();
+    const { dom, trello, stored } = popup;
+    let resolveRead!: (value: unknown) => void;
+    const read = new Promise((resolve) => { resolveRead = resolve; });
+    trello.get.mockImplementation(async (_scope, _visibility, key) => (
+      key === 'holdedPendingProject' ? read : stored[key]
+    ));
+    const fetchImpl = vi.fn(async (url: string) => (String(url).startsWith('https://api.trello.com/')
+      ? new Response('{}', { status: 200 })
+      : new Response(JSON.stringify({ total: 1, results: [{ id: 'project-1', name: 'Obra 1' }] }))));
+    vi.stubGlobal('fetch', fetchImpl);
+    const document = dom.window.document;
+    const added: string[] = [];
+    const observer = new dom.window.MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (node.nodeType === 1) added.push((node as HTMLElement).id);
+        });
+      }
+    });
+    observer.observe(document.getElementById('results')!, { childList: true, subtree: true });
+    const offeredCreation = () => {
+      observer.takeRecords().forEach((record) => record.addedNodes.forEach((node) => {
+        if (node.nodeType === 1) added.push((node as HTMLElement).id);
+      }));
+      return added.includes('create-project-btn');
+    };
+    const input = document.getElementById('search') as HTMLInputElement;
+    const type = async (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      // Past the 300 ms search debounce, with the pending project still unread.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    };
+
+    await import('./popups/search-project');
+    return { ...popup, document, fetchImpl, resolveRead, offeredCreation, type };
+  }
+
+  it('does not offer project creation from the search before the pending project is read (C1, AC-4)', async () => {
+    for (const [first, second] of [['   ', null], ['Obra', '']]) {
+      const { dom, trello, document, resolveRead, offeredCreation, type } = await openCreatedProjectPopupWithSlowRead();
+
+      await type(first);
+      if (second !== null) await type(second);
+      expect(document.getElementById('create-project-btn')).toBeNull();
+      expect(offeredCreation()).toBe(false);
+
+      resolveRead({ id: 'project-9', name: 'Obra Nueva', contactName: 'Cliente Uno', key: 'OBR9' });
+      await vi.waitFor(() => expect(trello.closePopup).toHaveBeenCalled());
+      expect(offeredCreation()).toBe(false);
+      expect(trello.set).not.toHaveBeenCalledWith('card', 'private', 'holdedCreateProjectOpen', expect.anything());
+
+      dom.window.close();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      vi.resetModules();
+    }
+  });
+
+  it('offers project creation once the read confirms no pending project, keeping what was typed (C1, AC-4)', async () => {
+    const cleared = await openCreatedProjectPopupWithSlowRead();
+    await cleared.type('Obra');
+    await cleared.type('   ');
+    expect(cleared.offeredCreation()).toBe(false);
+    cleared.resolveRead(undefined);
+    await vi.waitFor(() => {
+      expect(cleared.document.querySelector('#results .empty')?.textContent).toBe('Busca un proyecto por nombre');
+      expect(cleared.document.getElementById('create-project-btn')?.textContent).toBe('+ Crear proyecto nuevo');
+    });
+    cleared.document.getElementById('create-project-btn')!.click();
+    await vi.waitFor(() => expect(cleared.trello.closePopup).toHaveBeenCalled());
+    expect(cleared.trello.set).toHaveBeenCalledWith('card', 'private', 'holdedCreateProjectOpen', { name: '' });
+    cleared.dom.window.close();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.resetModules();
+
+    const typed = await openCreatedProjectPopupWithSlowRead();
+    await typed.type('Obra');
+    expect(typed.document.querySelector('.result-item')).not.toBeNull();
+    expect(typed.offeredCreation()).toBe(false);
+    typed.resolveRead(undefined);
+    await vi.waitFor(() => {
+      expect(typed.document.querySelector('.result-item')).not.toBeNull();
+      expect(typed.document.getElementById('create-project-btn')).not.toBeNull();
+    });
+    typed.document.getElementById('create-project-btn')!.click();
+    await vi.waitFor(() => expect(typed.trello.closePopup).toHaveBeenCalled());
+    expect(typed.trello.set).toHaveBeenCalledWith('card', 'private', 'holdedCreateProjectOpen', { name: 'Obra' });
+    typed.dom.window.close();
+  });
+
+  it('keeps project creation hidden when the pending project cannot be read (C1, AC-4)', async () => {
+    const { dom, trello, stored } = openCreatedProjectPopup();
+    trello.get.mockImplementation(async (_scope, _visibility, key) => {
+      if (key === 'holdedPendingProject') throw new Error('Trello no responde');
+      return stored[key];
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ total: 0, results: [] }))));
+    const document = dom.window.document;
+
+    await import('./popups/search-project');
+    await vi.waitFor(() => expect(document.querySelector('.error')?.textContent).toContain('Trello no responde'));
+
+    const input = document.getElementById('search') as HTMLInputElement;
+    input.value = '';
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results .empty')?.textContent).toBe('Busca un proyecto por nombre');
+    });
+    expect(document.getElementById('create-project-btn')).toBeNull();
+
+    dom.window.close();
+  });
+
   it('forwards the contact click event when opening the address-selection popup', async () => {
     const { dom, trello } = installPopupDom(`
       <input id="search" />

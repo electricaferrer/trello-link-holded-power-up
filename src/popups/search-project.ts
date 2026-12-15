@@ -11,8 +11,11 @@ const searchInput = document.getElementById('search') as HTMLInputElement;
 const resultsDiv = document.getElementById('results') as HTMLDivElement;
 
 let debounceTimer: ReturnType<typeof setTimeout>;
+const linksCreatedProject = new URLSearchParams(window.location.search).get('created') === '1';
 // The project created in the card section that this popup links (?created=1).
 let createdProject: HoldedProject | null = null;
+// With ?created=1, true only once a successful read found no pending project.
+let pendingProjectChecked = false;
 
 function renderResults(projects: HoldedProject[], query: string) {
   if (!query) {
@@ -41,8 +44,8 @@ function renderResults(projects: HoldedProject[], query: string) {
 }
 
 function addCreateButton() {
-  // No second creation while a created project waits to be linked.
-  if (createdProject) return;
+  // No second creation while a created project waits to be linked, or may.
+  if (createdProject || (linksCreatedProject && !pendingProjectChecked)) return;
   resultsDiv.insertAdjacentHTML('beforeend',
     '<button class="create-btn" id="create-project-btn">+ Crear proyecto nuevo</button>');
   document.getElementById('create-project-btn')!.addEventListener('click', async () => {
@@ -126,8 +129,6 @@ searchInput.addEventListener('input', () => {
   debounceTimer = setTimeout(doSearch, 300);
 });
 
-const linksCreatedProject = new URLSearchParams(window.location.search).get('created') === '1';
-
 // With ?created=1 the empty state (and its create button) waits until no
 // project is known to be pending, so a second creation cannot start mid-link.
 if (!linksCreatedProject) renderResults([], '');
@@ -208,7 +209,10 @@ async function linkCreatedProject() {
 async function startCreatedProjectLink() {
   createdProject = await getPendingProject(t);
   if (!createdProject) {
-    if (!searchInput.value.trim()) renderResults([], '');
+    pendingProjectChecked = true;
+    // Render again what is typed, now with the create button.
+    clearTimeout(debounceTimer);
+    await doSearch();
     return;
   }
   await offerCreatedProjectLink();
